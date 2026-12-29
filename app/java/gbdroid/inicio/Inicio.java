@@ -124,7 +124,7 @@ public class Inicio extends Activity {
 
     private int beaconBadge;   // quantos apps o GameBeacon tem para atualizar; ele avisa por broadcast
     @Override protected void onCreate(Bundle b) {
-        super.onCreate(b);
+        super.onCreate(b); servico = Dados.gbdroid(this); biosSemSuporte = !servico;
         viva = new WeakReference<>(this);
         capas = new Capas(this, new Capas.Chegou() {
             @Override public void andou(int novas) { runOnUiThread(() -> { if (novas > 0) avisoCurto(getString(R.string.artes_prontas, novas)); tela.invalidate(); }); }
@@ -147,7 +147,7 @@ public class Inicio extends Activity {
         esperando = null;
     }
     @Override protected void onStart() {
-        super.onStart(); visivel = true; capas.liga(true); if (Conta.mudou) { Conta.mudou = false; capas.contaMudou(); } Dados.termina(this); { String[] a = Dados.ativo(this); if (a != null) { Dados.ativo(this, null, null); encerra(a[0], null, 3000); saindo = a[1]; } } Dados.semInfantil(this); tela.detK = null;
+        super.onStart(); visivel = true; capas.liga(true); if (Conta.mudou) { Conta.mudou = false; capas.contaMudou(); } Dados.termina(this); { String[] a = servico ? Dados.ativo(this) : null; if (a != null) { Dados.ativo(this, null, null); encerra(a[0], null, 3000); saindo = a[1]; } } Dados.semInfantil(this); tela.detK = null;
         // Assistente do sistema GBDroid: abre ate ser concluido (ele se desativa). Fora do GBDroid nao existe. "assistente": feito na GBHome ate a 0.76
         Intent w = new Intent().setClassName("gbdroid.wizard", "gbdroid.wizard.Assistente");
         if (!Dados.pref(this).getBoolean("assistente", false) && getPackageManager().resolveActivity(w, 0) != null) startActivity(w.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -170,6 +170,7 @@ public class Inicio extends Activity {
     // ---- biblioteca
 
     private volatile int esperas;   // releituras a espera do armazenamento, so ate a primeira lista
+    private volatile boolean tinhaAcesso;   // as pastas aparecem mesmo sem acesso, so que vazias: ao liberar, e preciso reler
     private void le(boolean tudo) {
         if (leitura.isShutdown()) return;
         leitura.execute(() -> {
@@ -177,10 +178,11 @@ public class Inicio extends Activity {
                 Dados.criaPastas(this);
                 List<Dados.Item> a = Dados.apps(this);
                 long s = Dados.assinatura(this);
-                List<Dados.Item> j = tudo || !pronta || s != assinatura ? Dados.jogos(this) : null;
+                boolean ac = Environment.isExternalStorageManager(), mudou = ac != tinhaAcesso; tinhaAcesso = ac;
+                List<Dados.Item> j = tudo || mudou || !pronta || s != assinatura ? Dados.jogos(this) : null;
                 // recem-ligado o armazenamento ainda nao abriu: sem jogo nenhum so sobrariam abas ocultas. Espera um pouco em vez de mostra-las
                 if (!pronta && j != null && j.isEmpty() && esperas < 20 && Dados.soOcultas(this, a)) { esperas++; h.postDelayed(() -> le(true), 1000); return; }
-                runOnUiThread(() -> { apps = a; if (j != null) { jogos = j; if (trocada != null) { for (String k : cache.snapshot().keySet()) if (k.equals(trocada) || k.startsWith("peca" + trocada)) cache.remove(k); fundos.remove(trocada); pedidas.remove(trocada); trocada = null; } } assinatura = s; boolean p = !pronta; pronta = true; remonta(p); capas.revisa(jogos); });
+                runOnUiThread(() -> { apps = a; if (j != null) { jogos = j; if (trocada != null) { for (String k : cache.snapshot().keySet()) if (k.equals(trocada) || k.startsWith("peca" + trocada)) cache.remove(k); fundos.remove(trocada); pedidas.remove(trocada); trocada = null; } } assinatura = s; boolean p = !pronta; pronta = true; remonta(p); capas.revisa(jogos); pedeAcesso(); });
             } catch (Exception x) { Log.w(LOG, x); runOnUiThread(() -> { pronta = true; remonta(true); }); }   // com ao menos uma secao: sem nenhuma, o desenho cairia
         });
     }
@@ -218,11 +220,13 @@ public class Inicio extends Activity {
 
     // ---- abrir
 
-    private void pede(String t) { Dados.pede(this, t); }
+    private boolean servico;   // falso fora do GBDroid
+    private void pede(String t) { if (servico) Dados.pede(this, t); }
     // ---- sair do jogo para a tela inicial encerra o jogo. A espera deixa o emulador, ja pausado, terminar de gravar o save
     private String fechando; private boolean pedido; private Runnable aoFechar;
     private final Runnable mata = () -> { pedido = true; pede("fechar " + fechando); h.postDelayed(this::fechou, 2500); };   // sem resposta do servico, segue assim mesmo
     private void encerra(String pacote, Runnable depois, int espera) {
+        if (!servico) { if (depois != null) depois.run(); return; }   // o jogo novo toma o lugar do antigo (FLAG_ACTIVITY_CLEAR_TASK)
         aoFechar = depois; if (pacote.equals(fechando) && pedido) return;   // um pedido so: o segundo mataria o jogo novo
         if (fechando != null && !fechando.equals(pacote) && !pedido) pede("fechar " + fechando);
         h.removeCallbacks(mata); fechando = pacote; pedido = false; if (espera == 0) mata.run(); else h.postDelayed(mata, espera);
@@ -248,6 +252,7 @@ public class Inicio extends Activity {
         if (i.pacote != null) { abreApp(i); return; }
         String[] a = Dados.ativo(this);
         if (a != null && a[1].equals(i.chave)) {   // ja aberto: volta de onde parou
+            if (!servico) { retoma(i); return; }
             esperando = i; Dados.comeca(this, i.chave); pede("volta " + a[0]); tela.invalidate();
             h.postDelayed(() -> { if (esperando == i) { esperando = null; Dados.ativo(this, null, null); retoma(i); } }, 4000);
             tela.encaixa(i);
@@ -296,7 +301,7 @@ public class Inicio extends Activity {
     }
     private void lanca(Dados.Item i, Sistemas.Emulador e, boolean denovo) {
         String[] a = Dados.ativo(this);
-        if (!denovo && a != null && a[0].equals(e.pacote) && !a[1].equals(i.chave)) {
+        if (servico && !denovo && a != null && a[0].equals(e.pacote) && !a[1].equals(i.chave)) {
             Lista l = new Lista(); l.titulo = getString(R.string.ja_aberto, e.nome) + "\n" + getString(R.string.ja_aberto_det);
             l.mais(getString(R.string.cancelar), () -> { }); l.mais(getString(R.string.fechar_abrir, i.nome), () -> jogar(i, true)); mostra(l); return;
         }
@@ -311,7 +316,7 @@ public class Inicio extends Activity {
         try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(listaNucleos()))) { for (String x; (x = r.readLine()) != null; ) n.add(x.trim()); } catch (java.io.IOException x) { return; }   // sem resposta: vale a lista anterior
         nucleos = n;
     }
-    private boolean temNucleo(Sistemas.Emulador e) { return e.nucleo == null || nucleos.contains(e.chave); }
+    private boolean temNucleo(Sistemas.Emulador e) { return e.nucleo == null || (servico ? nucleos.contains(e.chave) : Dados.pref(this).getBoolean("nucleo." + e.chave, false)); }   // sem o servico vale o que o usuario confirmou
     // ---- BIOS do RetroArch: ficam na pasta system (so o menu.sh le, comando "bios"), lista em files/bios
     private Set<String> bios = new HashSet<>();
     private boolean biosLido, biosSemSuporte, conferindoBios;
@@ -357,6 +362,7 @@ public class Inicio extends Activity {
     private boolean conferindo;
     /** Sem o nucleo o RetroArch congela em tela preta: o jogo so abre quando ele existe mesmo. */
     private boolean preparado(Dados.Item i, Sistemas.Emulador e) {
+        if (!servico) return confirmado(i, e);
         if (temNucleo(e)) return true; if (conferindo) return false;
         conferindo = true; esperando = i; listaNucleos().delete(); pede("nucleos"); tela.invalidate(); esperaNucleos(i, e, 40); return false;
     }
@@ -367,6 +373,15 @@ public class Inicio extends Activity {
             Sistemas.Emulador n = escolhido(i); if (n != null && temNucleo(n)) jogar(i, false); else semNucleo(i, e);
         }, 50);
     }
+    /** Fora do GBDroid so o usuario sabe quais nucleos tem: pergunta uma vez por nucleo. */
+    private boolean confirmado(Dados.Item i, Sistemas.Emulador e) {
+        String k = "nucleo." + e.chave; if (Dados.pref(this).getBoolean(k, false)) return true;
+        Lista l = new Lista(); l.item = i; l.titulo = getString(R.string.nucleo_precisa) + "\n" + getString(R.string.nucleo_onde, e.nucleo);
+        l.mais(getString(R.string.nucleo_ja), () -> { Dados.pref(this).edit().putBoolean(k, true).apply(); jogar(i, false); });
+        l.mais(getString(R.string.ra_abrir), () -> { Intent x = getPackageManager().getLaunchIntentForPackage(e.pacote); if (x != null) startActivity(x); });
+        l.mais(getString(R.string.nucleo_outro), "\u203a", () -> emuladores(i, true));
+        mostra(l); return false;
+    }
     private void semNucleo(Dados.Item i, Sistemas.Emulador e) {
         boolean abriu = getPackageManager().checkPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE, e.pacote) == PackageManager.PERMISSION_GRANTED;   // pedida na primeira abertura
         Lista l = new Lista(); l.item = i; l.titulo = getString(abriu ? R.string.nucleo_falta : R.string.ra_primeiro) + "\n" + getString(R.string.nucleo_onde, e.nucleo);
@@ -375,7 +390,7 @@ public class Inicio extends Activity {
         l.mais(getString(R.string.usar_avulso), "\u203a", () -> avulsos(i));
         mostra(l);
     }
-    private void usa(Dados.Item i, Sistemas.Emulador e) { Dados.pref(this).edit().putString("emu." + i.sis.id, e.chave).apply(); }
+    private void usa(Dados.Item i, Sistemas.Emulador e) { Dados.pref(this).edit().putString("emu." + i.sis.id, e.chave).remove("nucleo." + e.chave).apply(); }   // escolher de novo volta a perguntar pelo nucleo
     /** So os apps que rodam o jogo sozinhos, sem nucleo; sem nenhum instalado, a Play Store. */
     private void avulsos(Dados.Item i) {
         Lista l = new Lista(); l.item = i; l.volta = () -> { Sistemas.Emulador e = escolhido(i); if (e != null && !temNucleo(e)) semNucleo(i, e); };
@@ -392,7 +407,8 @@ public class Inicio extends Activity {
             ja.add(a.pacote); l.mais(a.nome, r ? "" : getString(R.string.sem_jogo), () -> { Dados.pref(this).edit().putString("outro." + i.sis.id, a.pacote).putString("emu." + i.sis.id, a.pacote).apply(); if (abre) jogar(i, false); });
         }
         l.titulo = getString(l.nomes.isEmpty() ? R.string.outro_nenhum : R.string.outro_para, i.sis.nome) + (l.nomes.isEmpty() ? "" : "\n" + getString(R.string.outro_det));
-        l.mais("GameBeacon", getString(R.string.beacon_instalar), () -> beaconSistema(i));
+        if (temBeacon()) l.mais("GameBeacon", getString(R.string.beacon_instalar), () -> beaconSistema(i));
+        if (l.nomes.isEmpty()) l.mais(getString(R.string.voltar), volta);
         mostra(l);
     }
     /** Abre o GameBeacon ja na aba do sistema escolhido, para instalar um app. */
@@ -420,7 +436,7 @@ public class Inicio extends Activity {
         for (Sistemas.Emulador e : Sistemas.para(this, i.sis, i.caminho, false)) {
             if (e.chave.equals(usa)) l.sel = l.nomes.size();
             l.grupo(e.nucleo == null ? getString(R.string.avulso) : "RetroArch");
-            l.mais(e.nucleo == null ? e.nome : e.nucleo.replace('_', ' '), !temNucleo(e) ? getString(R.string.nucleo_nao) : e.chave.equals(usa) ? "\u2713" : "", () -> { usa(i, e); if (abre) jogar(i, false); });
+            l.mais(e.nucleo == null ? e.nome : e.nucleo.replace('_', ' '), servico && !temNucleo(e) ? getString(R.string.nucleo_nao) : e.chave.equals(usa) ? "\u2713" : "", () -> { usa(i, e); if (abre) jogar(i, false); });
         }
         if (l.nomes.isEmpty()) l.titulo = getString(R.string.sem_emulador, i.sis.nome);
         else l.titulo = getString(R.string.emulador_para, i.sis.nome);
@@ -487,10 +503,25 @@ public class Inicio extends Activity {
         l.mais(2, getString(R.string.aparencia), getString(R.string.aparencia_det), "\u203a", () -> aparencia(0));
         l.mais(3, getString(R.string.biblioteca), getString(R.string.biblioteca_det), "\u203a", () -> biblioteca(0));
         beaconBadge = Dados.pref(this).getInt("badge", 0);
-        l.mais(6, "GameBeacon", getString(R.string.beacon_det), beaconBadge > 0 ? String.valueOf(beaconBadge) : "\u203a", this::abreBeacon);
+        if (temBeacon()) l.mais(6, "GameBeacon", getString(R.string.beacon_det), beaconBadge > 0 ? String.valueOf(beaconBadge) : "\u203a", this::abreBeacon);
         l.mais(5, "Android", getString(R.string.android_det), "\u203a", () -> android(0));
-        mostra(l);
+        if (semAcesso()) l.mais(3, getString(R.string.acesso_dar), getString(R.string.acesso), "\u203a", this::daAcesso);
+        l.sel = Math.min(onde, l.nomes.size() - 1); mostra(l);
     }
+    private boolean temBeacon() { return getPackageManager().getLaunchIntentForPackage("gbdroid.beacon") != null; }
+    // ---- fora do GBDroid o acesso aos jogos e a tela inicial sao escolhas do usuario, nas telas do Android
+    private boolean semAcesso() { return !servico && !Environment.isExternalStorageManager(); }
+    private boolean pediuAcesso;
+    private void pedeAcesso() {
+        if (pediuAcesso || !semAcesso() || !visivel || lista != null) return;
+        pediuAcesso = true; Lista l = new Lista(); l.titulo = getString(R.string.acesso) + "\n" + getString(R.string.acesso_det);
+        l.mais(getString(R.string.acesso_dar), this::daAcesso); l.mais(getString(R.string.agora_nao), () -> { }); mostra(l);
+    }
+    private void daAcesso() {
+        try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
+        catch (Exception x) { try { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); } catch (Exception y) { Log.w(LOG, y); } }
+    }
+    private void telaInicial() { try { startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)); } catch (Exception x) { Log.w(LOG, x); } }
     private void abreBeacon() { try { Intent i = getPackageManager().getLaunchIntentForPackage("gbdroid.beacon"); if (i != null) startActivity(i); } catch (Exception x) { Log.w("GBHome", x); } lista = null; tela.invalidate(); }
     private static final int[] EFEITOS = {R.string.capas_desligado, R.string.efeito_som, R.string.efeito_vibra, R.string.efeito_ambos};
     private void aparencia(int onde) {
@@ -526,6 +557,7 @@ public class Inicio extends Activity {
     private void android(int onde) {
         Lista l = new Lista(); l.titulo = "Android"; l.sel = onde; l.volta = () -> menu(3); Dados.Item a = Dados.telaAndroid(this);
         if (a != null) l.mais(a.nome, () -> abreApp(a));
+        if (!servico) l.mais(getString(R.string.tela_padrao), "\u203a", this::telaInicial);
         l.mais(getString(R.string.configuracoes), () -> startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
         mostra(l);
     }
@@ -930,7 +962,8 @@ public class Inicio extends Activity {
         private final LinearGradient veuGb = new LinearGradient(0, 0, 0, 720, new int[]{0x4D0B0E14, 0x400B0E14, 0x400B0E14, 0x800B0E14}, new float[]{0, .25f, .66f, 1}, Shader.TileMode.CLAMP);
         private final LinearGradient veuLeve = new LinearGradient(0, 0, 0, 720, new int[]{0x730B0E14, 0x140B0E14, 0x1F0B0E14, 0xBF0B0E14}, new float[]{0, .3f, .66f, 1}, Shader.TileMode.CLAMP);
         private final LinearGradient veuFoto = new LinearGradient(0, 0, 0, 720, new int[]{0xC00B0E14, 0xA60B0E14, 0x590B0E14, 0x660B0E14, 0xCC0B0E14}, new float[]{0, .18f, .32f, .68f, .84f}, Shader.TileMode.CLAMP);
-        private float u, w, a, x0, y0; private long antes, toque;
+        private float u, w, a, x0, y0, sobra;   // sobra: de cada lado do quadrado central, em telas deitadas
+        private long antes, toque;
         private boolean arrasta;
         /** Jogo da capa (Lista) e da foto (Carrossel): so acompanha a escolha quando ela para, para rolar sem abrir uma imagem por jogo. */
         Dados.Item mostrado; private String parou; private long desde;
@@ -951,7 +984,7 @@ public class Inicio extends Activity {
         }
 
         @Override protected void onDraw(Canvas c) {
-            w = getWidth(); a = getHeight(); u = Math.min(w, a) / 720f;
+            a = getHeight(); u = Math.min(getWidth(), a) / 720f; w = Math.min(getWidth(), Math.max(a, 720 * u)); sobra = (getWidth() - w) / 2;
             c.drawColor(0xFF0B0E14);
             long t = SystemClock.uptimeMillis(); float dt = antes == 0 ? 16 : Math.min(48, t - antes);
             boolean anima = Math.abs(sel - pos) > .004f;
@@ -970,9 +1003,9 @@ public class Inicio extends Activity {
             if (lista != null && abre < 1) { abre = Math.min(1, abre + dt / 130f); anima = true; }
             some = 1 - Math.abs(troca);
             if (visao == CARTUCHOS && pronta && avanca(dt)) anima = true;
-            if (pronta && fundo(c, dt)) anima = true;
+            if (pronta) { w += 2 * sobra; if (fundo(c, dt)) anima = true; w -= 2 * sobra; }
             antes = anima ? t : 0;
-            c.translate(0, (a - 720 * u) / 2);
+            c.translate(sobra, (a - 720 * u) / 2);
             p.setTypeface(Typeface.DEFAULT);
             if (!pronta) { abertura(c, t); return; }
             boolean hora = !cheia || lista != null, carga = bateria >= 0 && (hora || bateria <= 15 && !carregando);   // na tela cheia ocupam o lugar das secoes vizinhas
@@ -1014,11 +1047,11 @@ public class Inicio extends Activity {
                 if (!cheia && lista == null && busca == null) dicas(c, "A", getString(aberto ? R.string.continuar : it.sis != null || it.jogo ? R.string.jogar : R.string.abrir), (Runnable) Inicio.this::confirma,
                         visao == CARTUCHOS ? "B" : "X", getString(visao == CARTUCHOS ? R.string.estante : R.string.buscar), visao == CARTUCHOS ? (Runnable) Inicio.this::sai : (Runnable) () -> { busca = new Busca(); invalidate(); }, "Y", getString(R.string.opcoes), (Runnable) Inicio.this::opcoes, "START", getString(R.string.menu), (Runnable) () -> menu(0));
             }
-            if (jogos.isEmpty() && lista == null) semJogos(c, visao >= CARROSSEL ? m(143, 104) : m(160, 112));
+            if (jogos.isEmpty() && lista == null) semJogos(c, visao == CARTUCHOS ? m(154, 112) : visao >= CARROSSEL ? m(143, 104) : m(160, 112));
             porCima(c, t);
             if (anima) postInvalidateOnAnimation();
         }
-        private void semJogos(Canvas c, float y) { texto(c, Environment.isExternalStorageManager() ? getString(R.string.copie) : getString(R.string.sem_acesso), w / 2, y * u, 22, 0xFF7C8796, Paint.Align.CENTER, w - 60 * u); }
+        private void semJogos(Canvas c, float y) { texto(c, Environment.isExternalStorageManager() ? getString(R.string.copie) : getString(servico ? R.string.sem_acesso : R.string.acesso), w / 2, y * u, 22, 0xFF7C8796, Paint.Align.CENTER, w - 60 * u); }
         /** Letra do salto, busca, menus e avisos, sobre qualquer visual. */
         private void porCima(Canvas c, long t) {
             if (letra != null) {
@@ -1320,13 +1353,13 @@ public class Inicio extends Activity {
         
         private void estante(Canvas c) {
             int n = secoes.size(), q = Math.round(andar); final int EY = m(320, 324), EX = m(398, 460);   // centro da fileira e distancia do vizinho
-            if (comPapel && !cheia) { p.setColor(0xB30B0E14); c.drawRect(0, 640 * u, w, a, p); }
+            if (comPapel && !cheia) { p.setColor(0xB30B0E14); c.drawRect(-sobra, 640 * u, w + sobra, a, p); }
             for (int v = 2; v >= 0; v--) for (int s = v == 0 ? 1 : -1; s <= 1; s += 2) {   // de fora para dentro
                 int k = q + s * v; if (n <= 2 && (k < 0 || k >= n) || n > 2 && v > (n - 1) / 2) continue;
                 Dados.Secao e = secoes.get(Math.floorMod(k, n)); float d = k - andar, b = Math.abs(d), m = Math.min(1, b), z = cheia ? 1.7f - .7f * m : 1.4f - .5f * m, cx = w / 2 + Math.signum(d) * (m * EX + Math.max(0, b - 1) * 318) * u;
-                if (cx + 164 * z * u < 0 || cx - 164 * z * u > w) { int t = e.itens.size(), f = frente(e); for (int i = 0; i < Math.min(3, t); i++) peca(e.itens.get((f + i) % t)); continue; }   // ja prepara o proximo
+                if (cx + 164 * z * u < -sobra || cx - 164 * z * u > w + sobra) { int t = e.itens.size(), f = frente(e); for (int i = 0; i < Math.min(3, t); i++) peca(e.itens.get((f + i) % t)); continue; }   // ja prepara o proximo
                 float lx = 172 * z * u, ly = (EH / 2f + 8) * z * u;   // a vizinha apaga inteira: peca por peca, uma apareceria atraves da outra
-                if (m > .01f) c.saveLayerAlpha(Math.max(0, cx - lx), EY * u - ly, Math.min(w, cx + lx), EY * u + ly, (int) (255 * (1 - .5f * m))); else c.save();
+                if (m > .01f) c.saveLayerAlpha(Math.max(-sobra, cx - lx), EY * u - ly, Math.min(w + sobra, cx + lx), EY * u + ly, (int) (255 * (1 - .5f * m))); else c.save();
                 c.translate(cx, EY * u); c.scale(z, z); prateleira(c, e, -164 * u, -EH / 2f * u, Math.max(0, 1 - 2 * m)); c.restore();
             }
             if (n > 1) {
@@ -1387,10 +1420,15 @@ public class Inicio extends Activity {
             for (int i = Math.max(0, Math.round(pos) - 2); i <= Math.min(n - 1, Math.round(pos) + 2); i++) if (i != sel) lado(c, s.itens.get(i), i - pos, dx, (1 - Math.min(1, e * 2.5f)) * some);
             if (e <= 0) lado(c, s.itens.get(sel), sel - pos, dx, some);
             Bitmap b = base == null ? base = recurso(R.drawable.pc_encaixe) : base;   // tampo do console, 720 x 112; os CDs usam o mesmo encaixe dos cartuchos
-            r.set(0, dy() * u, w, dy() * u + 112 * w / 720); p.setColor(0xFFFFFFFF); c.drawBitmap(b, null, r, p);
+            r.set(0, dy() * u, w, dy() * u + 112 * w / 720); p.setColor(0xFFFFFFFF); c.drawBitmap(b, null, r, p); pontas(c, b);
             luzinha(c, e);
-            if (e > 0) { descendo(c, s.itens.get(sel), cd, e); r.set(0, dy() * u, w, dy() * u + 112 * w / 720); p.setColor(0xFFFFFFFF); c.drawBitmap(frente == null ? frente = recurso(R.drawable.pc_encaixe_frente) : frente, null, r, p); luzinha(c, e); }
-            if (!cheia) { p.setColor(0xF00B0E14); c.drawRect(0, 640 * u, w, a, p); }
+            if (e > 0) { descendo(c, s.itens.get(sel), cd, e); r.set(0, dy() * u, w, dy() * u + 112 * w / 720); p.setColor(0xFFFFFFFF); c.drawBitmap(frente == null ? frente = recurso(R.drawable.pc_encaixe_frente) : frente, null, r, p); pontas(c, frente); luzinha(c, e); }
+            if (!cheia) { p.setColor(0xF00B0E14); c.drawRect(-sobra, 640 * u, w + sobra, a, p); }
+        }
+        /** Tela deitada: o tampo segue liso ate as bordas. */
+        private void pontas(Canvas c, Bitmap b) {
+            if (sobra <= 0) return; float y0 = r.top, y1 = r.bottom; int l = b.getWidth(), h = b.getHeight();
+            corte.set(0, 0, 1, h); r.set(-sobra, y0, 1, y1); c.drawBitmap(b, corte, r, p); corte.set(l - 1, 0, l, h); r.set(w - 1, y0, w + sobra, y1); c.drawBitmap(b, corte, r, p);
         }
         /** Luz do console: apagada, acende quando o jogo termina de entrar. */
         private void luzinha(Canvas c, float e) {
@@ -1399,7 +1437,7 @@ public class Inicio extends Activity {
         }
         private void lado(Canvas c, Dados.Item i, float d, float dx, float forca) {
             float v = Math.abs(d), m = Math.min(1, v), q = 1 - .4f * m, cx = w / 2 + Math.signum(d) * (m * m(296, 324) + Math.max(0, v - 1) * 220) * u + dx;
-            if (cx < -170 * u || cx > w + 170 * u) return; objeto(c, i, cx, (cy() + 26 * m) * u, pl() * q, pa() * q, 0, (1 - .42f * m) * forca, suave(1 - 1.6f * v) * suave(1 - 1.8f * Math.abs(troca)));   // so o escolhido mostra o CD
+            if (cx < -170 * u - sobra || cx > w + 170 * u + sobra) return; objeto(c, i, cx, (cy() + 26 * m) * u, pl() * q, pa() * q, 0, (1 - .42f * m) * forca, suave(1 - 1.6f * v) * suave(1 - 1.8f * Math.abs(troca)));   // so o escolhido mostra o CD
         }
         private float suave(float x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
         /** Do mesmo tamanho o tempo todo: chega a boca do encaixe e entra, cortada na fenda. Em disco, a caixa fica e o disco entra. */
@@ -1407,7 +1445,7 @@ public class Inicio extends Activity {
             final int FENDA = fenda(), CY = cy(), PL = pl(), PA = pa();
             float t1 = suave(e / .5f), t2 = suave((e - .42f) / .58f); Bitmap b = peca(i); if (b == null) return;
             float bw = b.getWidth() - 2 * Pecas.MARGEM, bh = b.getHeight() - 2 * Pecas.MARGEM, meia;
-            c.save(); c.clipRect(0, 0, w, FENDA * u);
+            c.save(); c.clipRect(-sobra, 0, w + sobra, FENDA * u);
             if (cd) {
                 float d = Pecas.diametro(PL, PA), fora = d * Pecas.FORA, k = Pecas.escala(bw, bh, PL, PA, d), x0 = 360 + (bw * k + fora) / 2 - d / 2, x = x0 + (360 - x0) * t1, y = CY + (FENDA - d / 2 - 4 - CY) * t1 + (d - 14) * t2, v = FENDA - y;
                 rodela(c, i, x * u, y * u, d * u); meia = Math.abs(v) < d / 2 ? (float) Math.sqrt(d * d / 4 - v * v) : 0; borda(c, x, meia, t2); c.restore();
@@ -1427,7 +1465,7 @@ public class Inicio extends Activity {
         private void cartao(Canvas c, Dados.Item i, float d) {
             float m = Math.min(1, Math.abs(d)), lado = (310 - 120 * m) * (cheia ? 1.12f : 1) * u;
             float cx = w / 2 + Math.signum(d) * (m * m(262, 292) + Math.max(0, Math.abs(d) - 1) * 206) * u + troca * 220 * u, cy = 340 * u;
-            if (cx + lado / 2 < 0 || cx - lado / 2 > w) return;
+            if (cx + lado / 2 < -sobra || cx - lado / 2 > w + sobra) return;
             desenha(c, i, cx, cy, lado, (1 - .5f * m) * some, Math.max(0, 1 - 2 * m) * some);
         }
         private void desenha(Canvas c, Dados.Item i, float cx, float cy, float lado, float forca, float foco) {
@@ -1541,7 +1579,7 @@ public class Inicio extends Activity {
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
-            float x = e.getX(), y = e.getY() - (a - 720 * u) / 2;
+            float x = e.getX() - sobra, y = e.getY() - (a - 720 * u) / 2;
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { x0 = x; y0 = y; toque = e.getEventTime(); arrasta = false; return true; }
             if (preso()) return true;
             float dx = x - x0, dy = y - y0; boolean livre = lista == null && busca == null && estudio == null && envio == null, deitado = Math.abs(dx) > Math.abs(dy);

@@ -146,7 +146,7 @@ final class Dados {
     static List<Item> apps(Context c) {
         PackageManager pm = c.getPackageManager(); List<Item> l = new ArrayList<>();
         for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
-            if (OCULTOS.contains(r.activityInfo.packageName)) continue;
+            if (OCULTOS.contains(r.activityInfo.packageName) || r.activityInfo.packageName.equals(c.getPackageName())) continue;
             Item i = app(r.activityInfo.packageName, r.activityInfo.name, r.loadLabel(pm).toString());
             i.removivel = (r.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) == 0;
             i.jogo = pref(c).contains("jogo." + i.chave) ? pref(c).getBoolean("jogo." + i.chave, false) : ehJogo(c, r.activityInfo.applicationInfo);   // a escolha do usuario vale mais
@@ -161,6 +161,10 @@ final class Dados {
     /** Nome da secao a que o item pertence. */
     static String onde(Context c, Item i) { return i.sis != null ? i.sis.nome : c.getString(i.jogo ? R.string.jogos_android : R.string.apps); }
     /** A tela inicial do proprio Android: fica no menu Start, nao entre os apps. */
+    /** O servico do GBDroid fecha e retoma jogos e confere nucleos e BIOS. Em outros aparelhos ele nao existe. */
+    static boolean gbdroid(Context c) {
+        try { return (c.getPackageManager().getApplicationInfo("gbdroid.menu", 0).flags & ApplicationInfo.FLAG_SYSTEM) != 0; } catch (PackageManager.NameNotFoundException x) { return false; }
+    }
     static Item telaAndroid(Context c) {
         for (ResolveInfo r : c.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0))
             if (r.activityInfo.packageName.equals("com.android.launcher3")) return app("com.android.launcher3", r.activityInfo.name, c.getString(R.string.tela_android));

@@ -4,12 +4,12 @@
 
 <p align="center">
   <b>Your games, the way a console should show them.</b><br>
-  A fast, controller-first home screen for the Anbernic RG Rotate.
+  A fast, controller-first home screen for Android handhelds.
 </p>
 
 <p align="center">
-  <a href="https://github.com/mindspotgb/GBDroid"><b>Get it with GBDroid</b></a> ·
-  <a href="../../releases/latest">Download APK</a> ·
+  <a href="../../releases/latest"><b>Download APK</b></a> ·
+  <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
   <a href="#building">Building</a>
 </p>
@@ -24,8 +24,18 @@
 - **Send games over Wi-Fi** from a browser on your PC or phone
 - **Six languages**: English, Portuguese, Spanish, French, German and Italian
 
-GBHome comes with [GBDroid](https://github.com/mindspotgb/GBDroid) and uses its
-system service to open and close games.
+## Install
+
+For devices with Android 12 or newer.
+
+1. Download **`GBHome.apk`** from [Releases](../../releases/latest) and open it on
+   your device.
+2. Allow access to your games and copy them to the `Roms` folder.
+3. To make it your home screen, press Start and choose **Android › Choose home
+   app**.
+
+**Have an RG Rotate with GBDroid?** GBHome is already built in and updates with
+[GBDroid](https://github.com/mindspotgb/GBDroid).
 
 ## Building
 
