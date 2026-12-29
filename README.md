@@ -9,6 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/mindspotgb/GBDroid"><b>Get it with GBDroid</b></a> ·
+  <a href="../../releases/latest">Download APK</a> ·
   <a href="#features">Features</a> ·
   <a href="#building">Building</a>
 </p>
