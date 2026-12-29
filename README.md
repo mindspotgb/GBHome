@@ -28,7 +28,7 @@
 
 For devices with Android 12 or newer.
 
-1. Download **`GBHome.apk`** from [Releases](../../releases/latest) and open it on
+1. Download the **GBHome APK** from [Releases](../../releases/latest) and open it on
    your device.
 2. Allow access to your games and copy them to the `Roms` folder.
 3. To make it your home screen, press Start and choose **Android › Choose home
