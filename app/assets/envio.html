@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="__LINGUA__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GBHome</title><link rel="icon" href="/icone.png">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:#0b0e14 radial-gradient(900px 520px at 50% -120px,#24507a88,transparent) no-repeat;color:#eef2f8;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:28px 18px 120px}
+header{display:flex;align-items:center;gap:14px;margin-bottom:24px}header img{width:48px;height:48px;border-radius:12px}h1{font-size:22px;font-weight:600;margin:0}
+.card{background:#171d28;border-radius:20px;padding:22px}
+label{color:#aab4c2;font-size:14px}
+button,select,input{font:inherit;color:inherit;border:0;border-radius:12px}
+button{cursor:pointer;background:#eef2f8;color:#10151e;font-weight:600;padding:12px 22px;min-height:46px}button:disabled{opacity:.4;cursor:default}
+button.leve{background:#ffffff1f;color:#eef2f8;padding:6px 14px;min-height:36px;font-size:14px}
+:focus-visible{outline:3px solid #8cc8f5;outline-offset:2px}
+#pin{display:block;width:100%;background:#0f141d;padding:14px;font-size:30px;letter-spacing:.35em;text-align:center;margin:8px 0 16px}
+#entrar button{width:100%}.erro{color:#ff9a8f;min-height:24px;margin:10px 0 0;text-align:center}
+#solte{display:block;width:100%;background:#171d28;color:#eef2f8;border:2px dashed #3c4a5e;border-radius:20px;padding:34px 18px;text-align:center;font-weight:400}
+#solte b{display:block;font-size:19px;font-weight:600}#solte span{color:#aab4c2;font-size:15px}#solte.sobre{border-color:#8cc8f5;background:#1e2a3a}
+#onde{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:18px 2px}
+#modos{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 2px 0}#modos .t{flex:1 1 180px}
+.sis{display:flex;align-items:center;gap:6px;color:#aab4c2;font-size:14px;margin-top:3px}.sis img{width:20px;height:20px;border-radius:4px;object-fit:contain}
+select{background:#232c3a;padding:9px 12px;min-height:42px;max-width:100%}select.falta{outline:2px solid #e8b04a}
+ul{list-style:none;padding:0;margin:18px 0 0}li{background:#171d28;border-radius:16px;padding:14px 16px;margin-bottom:10px}
+.l{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.n{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}.t{color:#8fa0b5;font-size:14px}
+.b{height:6px;border-radius:3px;background:#ffffff1f;margin-top:12px;overflow:hidden}.b i{display:block;height:100%;width:0;background:#8cc8f5}
+.ok{color:#8fdcab}.ruim{color:#ff9a8f}
+footer{position:fixed;left:0;right:0;bottom:0;background:#0b0e14e6;padding:14px 18px;border-top:1px solid #ffffff14}footer div{max-width:720px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:14px}
+</style></head><body><main>
+<header><img src="/icone.png" alt=""><h1 data-t="titulo"></h1></header>
+<form id="entrar" class="card" hidden><label for="pin" data-t="pin"></label><input id="pin" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]*"><button data-t="entrar"></button><p class="erro" id="erro" role="alert"></p></form>
+<section id="envio" hidden>
+<button id="solte" type="button"><b data-t="escolher"></b><span data-t="solte"></span></button>
+<div id="modos"><button id="btpasta" class="leve" type="button" data-t="pasta"></button><span class="t" data-t="pasta_dica"></span></div>
+<input id="arquivos" type="file" multiple hidden><input id="pasta" type="file" webkitdirectory multiple hidden>
+<div id="onde"><label for="mem" data-t="onde"></label><select id="mem"></select><span class="t" id="livre"></span></div>
+<ul id="lista" aria-live="polite"></ul></section></main>
+<footer id="rodape" hidden><div><span class="t" id="resumo"></span><button id="enviar" data-t="enviar"></button></div></footer>
+<script>
+'use strict';
+const T=__TEXTOS__,$=i=>document.getElementById(i);for(const e of document.querySelectorAll('[data-t]'))e.textContent=T[e.dataset.t];
+// extensoes que dizem o sistema; zip, chd, iso e cue servem a varios: a pessoa escolhe
+const DIZ={gb:'gb',gbc:'gbc',gba:'gba',nes:'nes',fds:'nes',unf:'nes',unif:'nes',sfc:'snes',smc:'snes',fig:'snes',swc:'snes',z64:'n64',n64:'n64',v64:'n64',nds:'nds','3ds':'n3ds',cci:'n3ds',cxi:'n3ds','3dsx':'n3ds',gcm:'gc',wbfs:'wii',wad:'wii',sms:'mastersystem',md:'megadrive',gen:'megadrive',smd:'megadrive',gg:'gamegear','32x':'sega32x',cdi:'dreamcast',gdi:'dreamcast',pce:'pcengine',sgx:'pcengine',ngp:'ngp',ngc:'ngp',ws:'wonderswan',wsc:'wonderswan',a26:'atari2600',lnx:'atarilynx',zso:'ps2'};
+let chave='',info=null,fila=[],indo=false;
+const ext=n=>n.includes('.')?n.split('.').pop().toLowerCase():'',tam=b=>{const u=['B','KB','MB','GB','TB'];let k=0;while(b>=1000&&k<4){b/=1000;k++}return b.toLocaleString(undefined,{maximumFractionDigits:k>1&&b<100?1:0})+' '+u[k]};
+const pede=(m,o,b)=>fetch(o,{method:m,body:b,headers:chave?{'X-GBHome':chave}:{}});
+async function entra(p){try{const r=await pede('POST','/entrar',p);if(!r.ok)throw 0;chave=(await r.json()).chave;await atualiza();$('entrar').hidden=true;$('envio').hidden=false;$('solte').focus()}
+catch(e){chave='';$('entrar').hidden=false;$('erro').textContent=e===0?T.pin_errado:T.fechado;$('pin').value='';$('pin').focus()}}
+async function atualiza(){info=await(await pede('GET','/info')).json();const v=$('mem').value;$('mem').replaceChildren(...info.memorias.map(m=>new Option(m.nome,m.id)));if(v)$('mem').value=v;$('mem').hidden=info.memorias.length<2;document.querySelector('label[for=mem]').hidden=info.memorias.length<2;livre()}
+function livre(){const m=info.memorias.find(m=>m.id==$('mem').value)||info.memorias[0];$('livre').textContent=T.livre.replace('%1$s',(info.memorias.length<2?m.nome+': ':'')+tam(m.livre))}
+$('mem').onchange=livre;$('entrar').onsubmit=e=>{e.preventDefault();entra($('pin').value.trim())};
+$('solte').onclick=()=>$('arquivos').click();$('arquivos').onchange=e=>{junta(e.target.files);e.target.value=''};
+$('btpasta').onclick=()=>$('pasta').click();$('pasta').onchange=e=>{junta(e.target.files);e.target.value=''};
+addEventListener('dragover',e=>{e.preventDefault();$('solte').classList.add('sobre')});addEventListener('dragleave',e=>{if(!e.relatedTarget)$('solte').classList.remove('sobre')});
+addEventListener('drop',e=>{e.preventDefault();$('solte').classList.remove('sobre');if(info)junta(e.dataTransfer.files)});
+addEventListener('beforeunload',e=>{if(indo)e.preventDefault()});
+const norm=s=>(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const sisId=id=>info.sistemas.find(s=>s.id===id)||null;
+// pasta escolhida: olha do nome mais perto do arquivo para cima, achando um sistema pelos apelidos (snes, megadrive...)
+function sisPasta(rel){if(!rel)return null;const p=rel.split('/');for(let i=p.length-2;i>=0;i--){const n=norm(p[i]);const s=info.sistemas.find(s=>(s.pastas||[]).some(a=>norm(a)===n));if(s)return s}return null}
+// dentro da pasta do sistema, a subpasta de cada jogo e mantida: discos de jogos diferentes tem arquivos com o mesmo nome
+const FOLHA=/\.(cue|gdi|ccd|mds|m3u)$/i,dir=f=>(f.webkitRelativePath||'').split('/').slice(0,-1);
+function subDe(f,s,folhas){const d=dir(f);let i=-1;if(s)for(let k=d.length-1;k>=0&&i<0;k--)if((s.pastas||[]).some(a=>norm(a)===norm(d[k])))i=k;
+if(i<0&&!folhas.has(d.join('/')))i=0;return d.slice(i+1).slice(-2).join('/')}
+function junta(fs){fs=[...fs];const folhas=new Set(fs.filter(f=>FOLHA.test(f.name)).map(f=>dir(f).join('/')));for(const f of fs){if(fila.some(x=>x.f.name===f.name&&x.f.size===f.size&&x.f.webkitRelativePath===f.webkitRelativePath&&x.e!=='ok'))continue;const x={f,e:'',s:DIZ[ext(f.name)]||'',m:''};
+const ps=sisPasta(f.webkitRelativePath);let ss;x.sub=subDe(f,ps,folhas);
+if(ps){x.s=ps.id;ss=info.sistemas}else{ss=info.sistemas.filter(s=>s.ext.includes(ext(f.name)));if(!ss.length){x.e='ruim';x.m=T.tipo}else if(ss.length===1)x.s=ss[0].id}
+fila.push(x);linha(x,ss)}herda();resumo()}
+// as faixas de um disco nao dizem o sistema: vale o da folha (cue, gdi...) que esta na mesma pasta
+function herda(){for(const x of fila)if(!x.s&&!x.e&&!x.meu){const d=dir(x.f).join('/'),s=new Set(fila.filter(y=>FOLHA.test(y.f.name)&&y.s&&dir(y.f).join('/')===d).map(y=>y.s));
+if(s.size===1){const id=[...s][0];if(sisId(id).ext.includes(ext(x.f.name))){x.s=id;if(x.sel)x.sel.value=id;mostra(x)}}}}
+function linha(x,ss){const li=document.createElement('li');li.innerHTML='<div class="l"><div class="n"><div class="fn"></div><div class="sis"><img alt=""><span></span></div><div class="t"></div></div></div><div class="b" hidden><i></i></div>';
+const n=li.querySelector('.n');n.querySelector('.fn').textContent=(x.sub?x.sub+'/':'')+x.f.name;x.sl=n.querySelector('.sis');x.simg=x.sl.firstChild;x.snome=x.sl.lastChild;x.st=n.querySelector('.t');x.b=li.querySelector('.b');x.i=x.b.firstChild;x.l=li.querySelector('.l');
+if(ss.length){const s=document.createElement('select');s.setAttribute('aria-label',T.sistema+': '+x.f.name);s.append(new Option(T.sistema,''),...ss.map(q=>new Option(q.nome,q.id)));s.value=x.s;x.sel=s;
+s.onchange=()=>{x.s=s.value;x.meu=true;for(const y of fila)if(!y.s&&y.sel&&!y.meu&&[...y.sel.options].some(o=>o.value===x.s)){y.s=y.sel.value=x.s;mostra(y)}mostra(x);resumo()};x.l.append(s)}
+$('lista').append(li);mostra(x)}
+function poeSis(x){const s=x.s?sisId(x.s):null;if(s){x.simg.src='/sis?id='+encodeURIComponent(s.id);x.snome.textContent=s.nome;x.sl.style.display=''}else x.sl.style.display='none'}
+function mostra(x,p){poeSis(x);x.st.className='t '+(x.e==='ok'?'ok':x.e==='ruim'?'ruim':'');x.st.textContent=(x.e==='ok'?T.pronto:x.m||tam(x.f.size))+(p!=null?' · '+Math.floor(p*100)+'%':'');x.b.hidden=p==null;if(p!=null)x.i.style.width=p*100+'%';
+if(x.sel){x.sel.disabled=x.e==='ok'||x.e==='indo';x.sel.classList.toggle('falta',!x.s&&x.e!=='ok')}
+if(x.bt){x.bt.remove();x.bt=null}if(x.e==='ruim'&&x.dn){x.bt=document.createElement('button');x.bt.className='leve';x.bt.textContent=x.dn==='troca'?T.trocar:T.denovo;x.bt.onclick=()=>{x.troca=x.dn==='troca';x.e='';x.m='';x.dn='';mostra(x);vai()};x.l.append(x.bt)}}
+function resumo(){const q=fila.filter(x=>!x.e&&x.s),falta=fila.filter(x=>!x.e&&!x.s).length,ok=fila.filter(x=>x.e==='ok').length;$('rodape').hidden=!fila.length;$('enviar').disabled=indo||!q.length;$('resumo').textContent=falta?T.falta:ok+' / '+fila.length}
+$('enviar').onclick=vai;
+async function vai(){if(indo)return;indo=true;resumo();try{let x;while(x=fila.find(x=>!x.e&&x.s)){await manda(x);resumo()}}finally{indo=false;resumo();atualiza().catch(()=>{})}}
+async function manda(x){x.e='indo';mostra(x,0);const q=new URLSearchParams({sis:x.s,nome:x.f.name,sub:x.sub,mem:$('mem').value||0,troca:x.troca?1:0,tam:x.f.size}).toString();let er='rede';
+try{const r=await pede('GET','/pode?'+q);er=r.ok?await new Promise(k=>{const h=new XMLHttpRequest();h.open('PUT','/arquivo?'+q);h.setRequestHeader('X-GBHome',chave);h.upload.onprogress=e=>mostra(x,e.loaded/e.total);h.onload=()=>{let j={};try{j=JSON.parse(h.responseText)}catch(e){}k(h.status===200?'':j.erro||'rede')};h.onerror=()=>k('rede');h.send(x.f)}):(await r.json()).erro}catch(e){}
+x.e=er?'ruim':'ok';x.m=er?({existe:T.existe,tipo:T.tipo,espaco:T.espaco}[er]||(er==='rede'||er==='chave'?T.fechado:T.falhou)):'';x.dn=er==='existe'?'troca':er&&er!=='tipo'?'denovo':'';mostra(x);
+if(er==='rede'||er==='chave')for(const y of fila)if(!y.e){y.e='ruim';y.m=T.fechado;y.dn='denovo';mostra(y)}}
+const h=location.hash.slice(1);if(h)history.replaceState(null,'','/');if(/^\d{6}$/.test(h))entra(h);else{$('entrar').hidden=false;$('pin').focus()}
+</script></body></html>
