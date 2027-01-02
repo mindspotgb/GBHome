@@ -82,6 +82,16 @@ public class Inicio extends Activity {
     private static final int[] VISUAIS = {R.string.em_fila, R.string.em_grade, R.string.em_carrossel, R.string.em_lista, R.string.em_cartuchos};
 
     private final Handler h = new Handler(Looper.getMainLooper());
+    // Tela acesa durante o scraping da biblioteca, SO no carregador: termina sem drenar bateria. Brilho baixo parado, clareia ao mexer.
+    private boolean scrapAceso;
+    private final Runnable escurece = () -> brilho(0.02f);
+    private void brilho(float v) { try { android.view.WindowManager.LayoutParams a = getWindow().getAttributes(); a.screenBrightness = v; getWindow().setAttributes(a); } catch (Exception x) { Log.w(LOG, "brilho", x); } }
+    private void telaScrap() {
+        boolean on = carregando && capas != null && capas.baixando;
+        if (on == scrapAceso) return; scrapAceso = on;
+        if (on) { getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); h.postDelayed(escurece, 8000); }
+        else { getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); h.removeCallbacks(escurece); brilho(android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE); }
+    }
     private final ExecutorService leitura = Executors.newSingleThreadExecutor(), imagens = Executors.newSingleThreadExecutor();
     private final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(14 << 20) { @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); } };
     private final LruCache<String, Bitmap> fundos = new LruCache<>(80);
@@ -115,7 +125,7 @@ public class Inicio extends Activity {
                 int b = i.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / Math.max(1, i.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
                 boolean q = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
                 if (b == bateria && q == carregando) return;
-                bateria = b; carregando = q;
+                bateria = b; carregando = q; telaScrap();
             } else { tela.detK = null; }
             tela.invalidate();
         }
@@ -127,7 +137,7 @@ public class Inicio extends Activity {
         super.onCreate(b); servico = Dados.gbdroid(this); biosSemSuporte = !servico;
         viva = new WeakReference<>(this);
         capas = new Capas(this, new Capas.Chegou() {
-            @Override public void andou(int novas) { runOnUiThread(() -> { if (novas > 0) avisoCurto(getString(R.string.artes_prontas, novas)); tela.invalidate(); }); }
+            @Override public void andou(int novas) { runOnUiThread(() -> { if (novas > 0) avisoCurto(getString(R.string.artes_prontas, novas)); telaScrap(); tela.invalidate(); }); }
             @Override public void figura(String k, int q, String f) { runOnUiThread(() -> { for (String x : cache.snapshot().keySet()) if (x.equals(k) || x.equals(q + k) || x.equals("disco" + k) || x.startsWith("peca" + k + "|")) cache.remove(x);   // pode ser a troca de uma que ja estava na tela
             if (q >= Capas.CARTUCHO) figuras.remove(q + k); else if (q != Capas.CAPA) figuras.putIfAbsent(q + k, f); else for (Dados.Item i : jogos) if (i.chave.equals(k)) i.capa = f; tela.invalidate(); }); }
         });
@@ -147,7 +157,7 @@ public class Inicio extends Activity {
         esperando = null;
     }
     @Override protected void onStart() {
-        super.onStart(); visivel = true; capas.liga(true); if (Conta.mudou) { Conta.mudou = false; capas.contaMudou(); } Dados.termina(this); { String[] a = servico ? Dados.ativo(this) : null; if (a != null) { Dados.ativo(this, null, null); encerra(a[0], null, 3000); saindo = a[1]; } } Dados.semInfantil(this); tela.detK = null;
+        super.onStart(); visivel = true; capas.liga(true); if (Conta.mudou) { Conta.mudou = false; capas.contaMudou(); } Dados.termina(this); { String[] a = servico ? Dados.ativo(this) : null; if (a != null) { Dados.ativo(this, null, null); encerra(a[0], null, 3000); saindo = a[1]; } } Dados.semPapeisPorAba(this); tela.detK = null;
         // Assistente do sistema GBDroid: abre ate ser concluido (ele se desativa). Fora do GBDroid nao existe. "assistente": feito na GBHome ate a 0.76
         Intent w = new Intent().setClassName("gbdroid.wizard", "gbdroid.wizard.Assistente");
         if (!Dados.pref(this).getBoolean("assistente", false) && getPackageManager().resolveActivity(w, 0) != null) startActivity(w.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -157,11 +167,12 @@ public class Inicio extends Activity {
         leNucleos(); if (!conferindo) pede("nucleos"); h.postDelayed(this::leNucleos, 1500);   // pode ter baixado um nucleo agora
         leBios(); if (!conferindoBios && !biosSemSuporte) pede("bios"); h.postDelayed(this::leBios, 1500);   // pode ter copiado uma BIOS agora
     }
-    @Override protected void onStop() { super.onStop(); visivel = false; deixa(); fechando = null; aoFechar = null; capas.liga(false); efeitos.liga(false); estudio = null; fechaEnvio(); unregisterReceiver(avisos); lista = null; busca = null; h.removeCallbacksAndMessages(null); esperando = null; conferindo = conferindoBios = false; }
+    @Override protected void onStop() { super.onStop(); visivel = false; deixa(); fechando = null; aoFechar = null; capas.liga(false); efeitos.liga(false); if (scrapAceso) { scrapAceso = false; getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); h.removeCallbacks(escurece); brilho(android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE); } estudio = null; fechaEnvio(); unregisterReceiver(avisos); lista = null; busca = null; h.removeCallbacksAndMessages(null); esperando = null; conferindo = conferindoBios = false; }
     @Override protected void onDestroy() { unregisterReceiver(discos); leitura.shutdown(); imagens.shutdown(); capas.fecha(); super.onDestroy(); }
-    @Override public void onTrimMemory(int n) { super.onTrimMemory(n); android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
-        // So libera as capas quando um jogo/app abre (tela ligada) ou em pressao real de memoria; com a tela so apagada, mantem o cache para nao recarregar ao acender
-        if ((n >= TRIM_MEMORY_UI_HIDDEN && pm != null && pm.isInteractive()) || n >= TRIM_MEMORY_COMPLETE) { cache.evictAll(); pedidas.clear(); } }
+    @Override public void onTrimMemory(int n) { super.onTrimMemory(n);
+        // Mantem o cache das capas ao trocar de app ou apagar a tela (volta instantanea, sem recarregar uma a uma);
+        // so libera sob pressao real de memoria (MODERATE pra cima), quando o jogo precisa mesmo da RAM.
+        if (n >= TRIM_MEMORY_MODERATE) { cache.evictAll(); pedidas.clear(); } }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); lista = null; busca = null; fechaEnvio(); fechaEstudio(); tela.ejeta(); tela.invalidate(); }
     @Override public void onBackPressed() { }
     /** Idioma trocado com a tela aberta: refaz os nomes. */
@@ -505,10 +516,13 @@ public class Inicio extends Activity {
         beaconBadge = Dados.pref(this).getInt("badge", 0);
         if (temBeacon()) l.mais(6, "GameBeacon", getString(R.string.beacon_det), beaconBadge > 0 ? String.valueOf(beaconBadge) : "\u203a", this::abreBeacon);
         l.mais(5, "Android", getString(R.string.android_det), "\u203a", () -> android(0));
+        if (temAjustes()) l.mais(7, getString(R.string.gbsettings), getString(R.string.gbsettings_det), "\u203a", this::abreAjustes);
         if (semAcesso()) l.mais(3, getString(R.string.acesso_dar), getString(R.string.acesso), "\u203a", this::daAcesso);
         l.sel = Math.min(onde, l.nomes.size() - 1); mostra(l);
     }
     private boolean temBeacon() { return getPackageManager().getLaunchIntentForPackage("gbdroid.beacon") != null; }
+    private boolean temAjustes() { return getPackageManager().resolveActivity(new Intent().setClassName("gbdroid.menu", "gbdroid.menu.Ajustes"), 0) != null; }
+    private void abreAjustes() { try { startActivity(new Intent().setClassName("gbdroid.menu", "gbdroid.menu.Ajustes").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception x) { Log.w(LOG, x); } }
     // ---- fora do GBDroid o acesso aos jogos e a tela inicial sao escolhas do usuario, nas telas do Android
     private boolean semAcesso() { return !servico && !Environment.isExternalStorageManager(); }
     private boolean pediuAcesso;
@@ -818,6 +832,7 @@ public class Inicio extends Activity {
     private boolean colunas() { return visao == CARROSSEL || visao == LISTA; }
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         boolean desce = e.getAction() == KeyEvent.ACTION_DOWN, um = desce && e.getRepeatCount() == 0; int k = e.getKeyCode();
+        if (scrapAceso && desce) { brilho(android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE); h.removeCallbacks(escurece); h.postDelayed(escurece, 8000); }   // mexeu: clareia e re-agenda o escurecer
         if (KeyEvent.isGamepadButton(k) || k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_DEL || k >= KeyEvent.KEYCODE_DPAD_UP && k <= KeyEvent.KEYCODE_DPAD_CENTER) if (busca != null) { botaoBusca(k, desce, um); return true; } else if (estudio != null) { noEstudio(k, desce, um); return true; } else if (envio != null && lista == null) { botaoEnvio(k, um); return true; }
         if (!pronta && (KeyEvent.isGamepadButton(k) || k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ENTER || k >= KeyEvent.KEYCODE_DPAD_UP && k <= KeyEvent.KEYCODE_DPAD_CENTER)) return true;   // ainda sem biblioteca
         if (tela.preso()) return true;   // peca entrando no encaixe
@@ -1497,7 +1512,7 @@ public class Inicio extends Activity {
             float y = cy + 9 * u; r.set(cx - lw * 1.6f, y - lh * 1.6f, cx + lw * 1.6f, y + lh * 1.6f); p.setColor(alfa * 3 / 4 << 24 | 0xFFFFFF); c.drawBitmap(sombra, null, r, p);
         }
 
-        private final int[] TONS = {0xFF2F74AE, 0xFF3A7F8F, 0xFF7A5BB0, 0xFFB0703A, 0xFFB04F74, 0xFF4E8A5A, 0xFF2C7F9E};
+        private final int[] TONS = {0xFF2F74AE, 0xFF3A7F8F, 0xFF7A5BB0, 0xFFB0703A, 0xFFB04F74, 0xFF4E8A5A, 0xFF2C7F9E, 0xFF566273};
         /** Simbolos do menu principal, em linhas de uma grade de 24. */
         private void sinal(Canvas c, int k, float x, float y) {
             float e = 23 * u; r.set(x - e, y - e, x + e, y + e); p.setColor(TONS[k]); c.drawRoundRect(r, 13 * u, 13 * u, p);
@@ -1510,6 +1525,7 @@ public class Inicio extends Activity {
                 case 3: c.drawRoundRect(3.5f, 4, 8, 20, 1, 1, p); c.drawRoundRect(8, 4, 12.5f, 20, 1, 1, p); c.save(); c.rotate(-14, 17, 12); c.drawRoundRect(14.8f, 4.5f, 19.2f, 20, 1, 1, p); c.restore(); break;
                 case 4: c.drawCircle(12, 12, 9, p); c.drawPoint(9, 10, p); c.drawPoint(15, 10, p); c.drawArc(7.8f, 8, 16.2f, 16.5f, 25, 130, false, p); break;
                 case 6: c.drawLine(12, 4, 12, 15, p); c.drawLine(7.5f, 10.5f, 12, 15.5f, p); c.drawLine(16.5f, 10.5f, 12, 15.5f, p); c.drawLine(5, 19, 19, 19, p); break;   // baixar: seta para uma base
+                case 7: c.drawLine(4, 7, 20, 7, p); c.drawCircle(15, 7, 2.4f, p); c.drawLine(4, 13, 20, 13, p); c.drawCircle(9, 13, 2.4f, p); c.drawLine(4, 19, 20, 19, p); c.drawCircle(15, 19, 2.4f, p); break;   // ajustes: controles deslizantes
                 default: c.drawCircle(12, 12, 3, p); c.drawCircle(12, 12, 6.6f, p); for (int n = 0; n < 8; n++) { c.save(); c.rotate(n * 45, 12, 12); c.drawLine(12, 5, 12, 3, p); c.restore(); }
             }
             p.setStyle(Paint.Style.FILL); p.setStrokeCap(Paint.Cap.BUTT); c.restore();

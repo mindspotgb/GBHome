@@ -215,11 +215,9 @@ final class Dados {
 
     static List<String> lista(Context c, String k) { String s = pref(c).getString(k, ""); return s.isEmpty() ? new ArrayList<>() : new ArrayList<>(Arrays.asList(s.split("\n"))); }
     private static void poe(Context c, String k, List<String> l) { pref(c).edit().putString(k, String.join("\n", l)).apply(); }
-    /** Ate a 0.55 havia um modo infantil: quem o tinha ligado volta ao normal, e o menu.sh solta a barra de avisos e os recentes. */
-    static void semInfantil(Context c) {
-        SharedPreferences p = pref(c); for (String k : p.getAll().keySet()) if (k.startsWith("papel.")) { String v = p.getString(k, ""); if (v.startsWith("/")) new File(v).delete(); p.edit().remove(k).apply(); }   // papel de parede por aba: agora ha um so
-        File m = new File(c.getFilesDir(), "infantil"); if (!p.contains("infantil") && !p.contains("infantil.jogos") && !p.contains("infantil.pin") && !m.exists()) return;
-        boolean preso = m.delete(); p.edit().remove("infantil").remove("infantil.jogos").remove("infantil.pin").commit(); if (preso) pede(c, "infantil");
+    /** Versoes antigas tinham um papel de parede por aba; agora ha um so. */
+    static void semPapeisPorAba(Context c) {
+        SharedPreferences p = pref(c); for (String k : p.getAll().keySet()) if (k.startsWith("papel.")) { String v = p.getString(k, ""); if (v.startsWith("/")) new File(v).delete(); p.edit().remove(k).apply(); }
     }
     static void usou(Context c, Item i) {
         LinkedHashSet<String> s = new LinkedHashSet<>(); s.add(i.chave); s.addAll(lista(c, "recentes"));
